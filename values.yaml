@@ -1,0 +1,93 @@
+# helm/backend/values.yaml
+replicaCount: 2
+
+image:
+  repository: ghcr.io/your-org/shopflow-backend
+  pullPolicy: IfNotPresent
+  tag: "latest"   # Updated by CI pipeline to sha-<commit>
+
+nameOverride: ""
+fullnameOverride: "shopflow-backend"
+
+service:
+  type: ClusterIP
+  port: 3000
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+  hosts:
+    - host: api.shopflow.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: shopflow-tls
+      hosts:
+        - api.shopflow.example.com
+
+resources:
+  requests:
+    cpu: "100m"
+    memory: "128Mi"
+  limits:
+    cpu: "500m"
+    memory: "512Mi"
+
+# Problem 2 fix: Autoscaling config
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+env:
+  - name: NODE_ENV
+    value: production
+  - name: PORT
+    value: "3000"
+  - name: DB_HOST
+    valueFrom:
+      secretKeyRef:
+        name: shopflow-db-secret
+        key: host
+  - name: DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: shopflow-db-secret
+        key: password
+
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 3000
+  initialDelaySeconds: 30
+  periodSeconds: 15
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 3000
+  initialDelaySeconds: 10
+  periodSeconds: 5
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+nodeSelector: {}
+tolerations: []
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: ["shopflow-backend"]
+          topologyKey: kubernetes.io/hostname

@@ -1,0 +1,38 @@
+# Environment & Secrets - NEVER commit these
+.env
+.env.local
+.env.*.local
+*.secret
+*-secret.yaml
+*secret*.json
+kubeconfig
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build output
+dist/
+build/
+.next/
+
+# Terraform state (use remote backend instead)
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+terraform.tfvars     # May contain secrets
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db

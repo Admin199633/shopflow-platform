@@ -1,0 +1,131 @@
+# GitOps: ArgoCD Application definitions for ShopFlow
+# Apply with: kubectl apply -f k8s/argocd/
+
+---
+# ArgoCD App-of-Apps pattern: one root app manages all others
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shopflow-apps
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: shopflow
+  source:
+    repoURL: https://github.com/your-org/shopflow.git
+    targetRevision: HEAD
+    path: k8s/argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+
+---
+# Individual app: backend
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shopflow-backend
+  namespace: argocd
+spec:
+  project: shopflow
+  source:
+    repoURL: https://github.com/your-org/shopflow.git
+    targetRevision: HEAD
+    path: helm/backend
+    helm:
+      valueFiles:
+        - values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shopflow-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+  # Health checks: ArgoCD won't mark healthy until Deployment is Ready
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas   # Ignore replica diff (managed by HPA)
+
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shopflow-frontend
+  namespace: argocd
+spec:
+  project: shopflow
+  source:
+    repoURL: https://github.com/your-org/shopflow.git
+    targetRevision: HEAD
+    path: helm/frontend
+    helm:
+      valueFiles:
+        - values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shopflow-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shopflow-worker
+  namespace: argocd
+spec:
+  project: shopflow
+  source:
+    repoURL: https://github.com/your-org/shopflow.git
+    targetRevision: HEAD
+    path: helm/worker
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: shopflow-prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+
+---
+# ArgoCD Project: namespace and cluster access restrictions
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: shopflow
+  namespace: argocd
+spec:
+  description: ShopFlow e-commerce platform
+  sourceRepos:
+    - https://github.com/your-org/shopflow.git
+  destinations:
+    - namespace: shopflow-prod
+      server: https://kubernetes.default.svc
+    - namespace: shopflow-staging
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ''
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ''
+      kind: Service
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: autoscaling
+      kind: HorizontalPodAutoscaler

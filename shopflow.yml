@@ -1,0 +1,95 @@
+# monitoring/prometheus/alerts/shopflow.yml
+# Problem 3 Fix: Add meaningful alerts with clear runbooks
+
+groups:
+  - name: shopflow.availability
+    rules:
+      # Alert: Service is down
+      - alert: ServiceDown
+        expr: up{job=~"shopflow-.*"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "{{ $labels.instance }} has been unreachable for >1 minute."
+          runbook: "https://wiki.shopflow.io/runbooks/service-down"
+
+      # Alert: High error rate
+      - alert: HighErrorRate
+        expr: |
+          rate(http_requests_total{status_code=~"5.."}[5m])
+          /
+          rate(http_requests_total[5m]) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High 5xx error rate on {{ $labels.route }}"
+          description: "Error rate is {{ $value | humanizePercentage }} (threshold: 5%)"
+
+  - name: shopflow.latency
+    rules:
+      # Alert: Slow API responses (P95 > 1s)
+      - alert: SlowAPIResponse
+        expr: |
+          histogram_quantile(0.95,
+            rate(http_request_duration_seconds_bucket[5m])
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slow API responses (P95 > 1s) on {{ $labels.route }}"
+          description: "P95 latency is {{ $value | humanizeDuration }}"
+
+  - name: shopflow.resources
+    rules:
+      # Problem 2 Fix: Alert before resource exhaustion
+      - alert: HighCPUUsage
+        expr: |
+          100 * (
+            rate(container_cpu_usage_seconds_total{container!=""}[5m])
+            / on(pod) kube_pod_container_resource_limits{resource="cpu"}
+          ) > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage in pod {{ $labels.pod }}"
+          description: "CPU usage is {{ $value }}% of limit"
+
+      - alert: HighMemoryUsage
+        expr: |
+          100 * container_memory_working_set_bytes{container!=""}
+          / on(pod) kube_pod_container_resource_limits{resource="memory"} > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage in pod {{ $labels.pod }}"
+          description: "Memory usage is {{ $value }}% of limit"
+
+      # HPA has hit maximum replicas – need manual intervention
+      - alert: HPAMaxReplicasReached
+        expr: |
+          kube_horizontalpodautoscaler_status_current_replicas
+          >= kube_horizontalpodautoscaler_spec_max_replicas
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HPA {{ $labels.horizontalpodautoscaler }} at maximum replicas"
+          description: "Cannot scale further. Investigate load or increase max replicas."
+
+  - name: shopflow.queue
+    rules:
+      - alert: RabbitMQQueueDepth
+        expr: rabbitmq_queue_messages_ready > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RabbitMQ queue '{{ $labels.queue }}' is building up"
+          description: "{{ $value }} messages queued. Worker may be struggling."
